@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["InstagramTimerModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.instagramtimer.InstagramTimerModule"]
+  }
+}
