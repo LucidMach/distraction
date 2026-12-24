@@ -20,28 +20,35 @@ function StepperRow({
   label,
   sub,
   valueLabel,
+  variant = 'dark',
+  isFirst = false,
   onDec,
   onInc,
 }: {
   label: string;
   sub?: string;
   valueLabel: string;
+  variant?: 'dark' | 'light';
+  isFirst?: boolean;
   onDec: () => void;
   onInc: () => void;
 }) {
+  const isLight = variant === 'light';
+  const iconColor = isLight ? '#111111' : '#FFFFFF';
+
   return (
-    <View style={styles.stepperRow}>
+    <View style={[styles.stepperRow, !isFirst && styles.stepperRowBorder]}>
       <View style={styles.stepperCopy}>
-        <Text style={styles.stepperLabel}>{label}</Text>
-        {sub ? <Text style={styles.stepperSub}>{sub}</Text> : null}
+        <Text style={styles.stepperLabel} numberOfLines={1}>{label}</Text>
+        {sub ? <Text style={styles.stepperSub} numberOfLines={1}>{sub}</Text> : null}
       </View>
-      <View style={styles.stepper}>
-        <Pressable onPress={onDec} style={styles.stepBtn}>
-          <Ionicons name="remove" size={15} color="#FFFFFF" />
+      <View style={[styles.stepper, isLight && styles.stepperLight]}>
+        <Pressable onPress={onDec} style={[styles.stepBtn, isLight && styles.stepBtnLight]}>
+          <Ionicons name="remove" size={15} color={iconColor} />
         </Pressable>
-        <Text style={styles.stepVal}>{valueLabel}</Text>
-        <Pressable onPress={onInc} style={styles.stepBtn}>
-          <Ionicons name="add" size={15} color="#FFFFFF" />
+        <Text style={[styles.stepVal, isLight && styles.stepValLight]}>{valueLabel}</Text>
+        <Pressable onPress={onInc} style={[styles.stepBtn, isLight && styles.stepBtnLight]}>
+          <Ionicons name="add" size={15} color={iconColor} />
         </Pressable>
       </View>
     </View>
@@ -67,6 +74,7 @@ export default function DevModeScreen() {
   } = useTimer();
 
   const phaseOffsets = buildPhaseOffsets(swarmConfig);
+  const maxOffset = Math.max(960, phaseOffsets[phaseOffsets.length - 1] ?? 960);
 
   const patch = (partial: Partial<typeof swarmConfig>) => {
     updateSwarmConfig({ ...swarmConfig, ...partial });
@@ -201,148 +209,266 @@ export default function DevModeScreen() {
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <Text style={styles.sectionTitle}>Escalation Curve</Text>
-            <Pressable onPress={resetSwarmConfig}>
+            <Pressable onPress={resetSwarmConfig} style={styles.resetBtn}>
               <Text style={styles.resetLink}>Reset</Text>
             </Pressable>
           </View>
 
-          <StepperRow
-            label="Pre-limit nudge"
-            sub="Warning before limit"
-            valueLabel={swarmConfig.preLimitPercent === 0 ? 'Off' : `${swarmConfig.preLimitPercent}%`}
-            onDec={() =>
-              patch({
-                preLimitPercent:
-                  swarmConfig.preLimitPercent <= 50 ? 0 : swarmConfig.preLimitPercent - 5,
-              })
-            }
-            onInc={() =>
-              patch({
-                preLimitPercent:
-                  swarmConfig.preLimitPercent === 0
-                    ? 75
-                    : Math.min(95, swarmConfig.preLimitPercent + 5),
-              })
-            }
-          />
-          <View style={styles.divider} />
+          {/* Stepped Phase Timeline + Notification Lines */}
+          <View style={styles.vizBox}>
+            <View style={styles.vizHeaderRow}>
+              <Text style={styles.vizEyebrow}>SCHEDULE</Text>
+              <View style={styles.vizLegend}>
+                <View style={styles.legendTick} />
+                <Text style={styles.vizLegendText}>Notification</Text>
+              </View>
+            </View>
 
-          <StepperRow
-            label="Phase 1 follow-up"
-            sub="First 2 min over"
-            valueLabel={`${swarmConfig.phase1FollowUpSec}s`}
-            onDec={() =>
-              patch({ phase1FollowUpSec: Math.max(30, swarmConfig.phase1FollowUpSec - 15) })
-            }
-            onInc={() =>
-              patch({ phase1FollowUpSec: Math.min(120, swarmConfig.phase1FollowUpSec + 15) })
-            }
-          />
-          <View style={styles.divider} />
+            <View style={styles.curveCanvas}>
+              {/* Phase 1 Plateau (0 -> 2m) */}
+              <View
+                style={[
+                  styles.plateauArea,
+                  {
+                    left: '0%',
+                    width: `${(120 / maxOffset) * 100}%`,
+                    height: 36,
+                    backgroundColor: 'rgba(255, 159, 10, 0.10)',
+                    borderTopColor: 'rgba(255, 159, 10, 0.55)',
+                  },
+                ]}
+              />
+              {/* Phase 2 Plateau (2m -> 6m) */}
+              <View
+                style={[
+                  styles.plateauArea,
+                  {
+                    left: `${(120 / maxOffset) * 100}%`,
+                    width: `${(240 / maxOffset) * 100}%`,
+                    height: 60,
+                    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+                    borderTopColor: 'rgba(255, 255, 255, 0.45)',
+                    borderLeftWidth: 1,
+                    borderLeftColor: 'rgba(255, 255, 255, 0.25)',
+                  },
+                ]}
+              />
+              {/* Phase 3 Plateau (6m -> 15m) */}
+              <View
+                style={[
+                  styles.plateauArea,
+                  {
+                    left: `${(360 / maxOffset) * 100}%`,
+                    width: `${(540 / maxOffset) * 100}%`,
+                    height: 92,
+                    backgroundColor: 'rgba(255, 59, 48, 0.16)',
+                    borderTopColor: 'rgba(255, 59, 48, 0.75)',
+                    borderLeftWidth: 1,
+                    borderLeftColor: 'rgba(255, 59, 48, 0.45)',
+                    borderRightWidth: 1,
+                    borderRightColor: 'rgba(255, 59, 48, 0.35)',
+                  },
+                ]}
+              />
+              {/* Phase 4 Plateau (15m+) */}
+              <View
+                style={[
+                  styles.plateauArea,
+                  {
+                    left: `${(900 / maxOffset) * 100}%`,
+                    width: `${(Math.max(60, maxOffset - 900) / maxOffset) * 100}%`,
+                    height: 28,
+                    backgroundColor: 'rgba(113, 113, 122, 0.10)',
+                    borderTopColor: 'rgba(113, 113, 122, 0.50)',
+                  },
+                ]}
+              />
 
-          <StepperRow
-            label="Phase 2 interval"
-            sub="2–6 min over"
-            valueLabel={`${swarmConfig.phase2IntervalSec}s`}
-            onDec={() =>
-              patch({ phase2IntervalSec: Math.max(30, swarmConfig.phase2IntervalSec - 15) })
-            }
-            onInc={() =>
-              patch({ phase2IntervalSec: Math.min(180, swarmConfig.phase2IntervalSec + 15) })
-            }
-          />
-          <View style={styles.divider} />
+              {/* Notification Tick Lines */}
+              {phaseOffsets.map((sec, idx) => {
+                const leftPct = Math.min(99, Math.max(1, (sec / maxOffset) * 100));
+                const isP1 = sec <= 120;
+                const isP2 = sec > 120 && sec <= 360;
+                const isP3 = sec > 360 && sec <= 900;
+                const tickHeight = isP3 ? 92 : isP2 ? 60 : isP1 ? 36 : 28;
+                const color = isP3
+                  ? '#FF3B30'
+                  : isP1
+                    ? '#FF9F0A'
+                    : isP2
+                      ? '#FFFFFF'
+                      : '#71717A';
 
-          <StepperRow
-            label="Phase 3 burst gap"
-            sub="Between paired alerts"
-            valueLabel={`${swarmConfig.phase3BurstGapSec}s`}
-            onDec={() =>
-              patch({ phase3BurstGapSec: Math.max(20, swarmConfig.phase3BurstGapSec - 10) })
-            }
-            onInc={() =>
-              patch({ phase3BurstGapSec: Math.min(90, swarmConfig.phase3BurstGapSec + 10) })
-            }
-          />
-          <View style={styles.divider} />
+                return (
+                  <View
+                    key={`notif-${idx}-${sec}`}
+                    style={[
+                      styles.notifLine,
+                      {
+                        left: `${leftPct}%`,
+                        height: tickHeight,
+                        backgroundColor: color,
+                      },
+                    ]}
+                  />
+                );
+              })}
 
-          <StepperRow
-            label="Phase 3 quiet gap"
-            sub="Pause after burst"
-            valueLabel={`${swarmConfig.phase3QuietSec}s`}
-            onDec={() =>
-              patch({ phase3QuietSec: Math.max(60, swarmConfig.phase3QuietSec - 30) })
-            }
-            onInc={() =>
-              patch({ phase3QuietSec: Math.min(300, swarmConfig.phase3QuietSec + 30) })
-            }
-          />
-          <View style={styles.divider} />
+              <View style={styles.pulseBaseline} />
+            </View>
 
-          <StepperRow
-            label="Phase 4 breaker"
-            sub="After 15 min over"
-            valueLabel={`${Math.round(swarmConfig.phase4IntervalSec / 60)}m`}
-            onDec={() =>
-              patch({ phase4IntervalSec: Math.max(180, swarmConfig.phase4IntervalSec - 60) })
-            }
-            onInc={() =>
-              patch({ phase4IntervalSec: Math.min(900, swarmConfig.phase4IntervalSec + 60) })
-            }
-          />
+            {/* Time Axis */}
+            <View style={styles.axisRow}>
+              <Text style={styles.axisLabel}>0m</Text>
+              <Text style={styles.axisLabel}>2m</Text>
+              <Text style={styles.axisLabel}>6m</Text>
+              <Text style={styles.axisLabel}>15m</Text>
+              <Text style={styles.axisLabel}>{Math.round(maxOffset / 60)}m</Text>
+            </View>
 
-          <Text style={styles.wavePreview}>
-            {phaseOffsets.length} alerts · {phaseOffsets.slice(0, 7).join('s, ')}s…
-          </Text>
+            {/* Dedicated Phase Label Row */}
+            <View style={styles.phaseRow}>
+              <Text style={[styles.phaseTag, { color: '#FF9F0A' }]}>P1 Follow-up</Text>
+              <Text style={[styles.phaseTag, { color: '#D4D4D8' }]}>P2 Steady</Text>
+              <Text style={[styles.phaseTag, { color: '#FF3B30' }]}>P3 Bursts</Text>
+              <Text style={[styles.phaseTag, { color: '#71717A' }]}>P4 Breaker</Text>
+            </View>
+          </View>
+
+          <View style={styles.listGroup}>
+            <StepperRow
+              isFirst
+              label="Pre-limit [Nudge]"
+              sub="Warning before limit"
+              valueLabel={swarmConfig.preLimitPercent === 0 ? 'Off' : `${swarmConfig.preLimitPercent}%`}
+              onDec={() =>
+                patch({
+                  preLimitPercent:
+                    swarmConfig.preLimitPercent <= 50 ? 0 : swarmConfig.preLimitPercent - 5,
+                })
+              }
+              onInc={() =>
+                patch({
+                  preLimitPercent:
+                    swarmConfig.preLimitPercent === 0
+                      ? 75
+                      : Math.min(95, swarmConfig.preLimitPercent + 5),
+                })
+              }
+            />
+
+            <StepperRow
+              label="Phase 1 [Follow-up]"
+              sub="First 2m over limit"
+              valueLabel={`${swarmConfig.phase1FollowUpSec}s`}
+              onDec={() =>
+                patch({ phase1FollowUpSec: Math.max(30, swarmConfig.phase1FollowUpSec - 15) })
+              }
+              onInc={() =>
+                patch({ phase1FollowUpSec: Math.min(120, swarmConfig.phase1FollowUpSec + 15) })
+              }
+            />
+
+            <StepperRow
+              label="Phase 2 [Steady]"
+              sub="2–6m over limit"
+              valueLabel={`${swarmConfig.phase2IntervalSec}s`}
+              onDec={() =>
+                patch({ phase2IntervalSec: Math.max(30, swarmConfig.phase2IntervalSec - 15) })
+              }
+              onInc={() =>
+                patch({ phase2IntervalSec: Math.min(180, swarmConfig.phase2IntervalSec + 15) })
+              }
+            />
+
+            <StepperRow
+              label="Phase 3 [Burst]"
+              sub="Between paired alerts"
+              valueLabel={`${swarmConfig.phase3BurstGapSec}s`}
+              variant="dark"
+              onDec={() =>
+                patch({ phase3BurstGapSec: Math.max(20, swarmConfig.phase3BurstGapSec - 10) })
+              }
+              onInc={() =>
+                patch({ phase3BurstGapSec: Math.min(90, swarmConfig.phase3BurstGapSec + 10) })
+              }
+            />
+
+            <StepperRow
+              label="Phase 3 [Quiet Gap]"
+              sub="Pause before next pair"
+              valueLabel={`${swarmConfig.phase3QuietSec}s`}
+              variant="light"
+              onDec={() =>
+                patch({ phase3QuietSec: Math.max(60, swarmConfig.phase3QuietSec - 30) })
+              }
+              onInc={() =>
+                patch({ phase3QuietSec: Math.min(300, swarmConfig.phase3QuietSec + 30) })
+              }
+            />
+
+            <StepperRow
+              label="Phase 4 [Breaker]"
+              sub="After 15m over limit"
+              valueLabel={`${Math.round(swarmConfig.phase4IntervalSec / 60)}m`}
+              onDec={() =>
+                patch({ phase4IntervalSec: Math.max(180, swarmConfig.phase4IntervalSec - 60) })
+              }
+              onInc={() =>
+                patch({ phase4IntervalSec: Math.min(900, swarmConfig.phase4IntervalSec + 60) })
+              }
+            />
+          </View>
         </View>
 
         {/* Cooldown */}
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Cooldown</Text>
 
-          <StepperRow
-            label="Break threshold"
-            sub="Time away before cooling"
-            valueLabel={`${swarmConfig.hysteresisSec}s`}
-            onDec={() => patch({ hysteresisSec: Math.max(30, swarmConfig.hysteresisSec - 30) })}
-            onInc={() => patch({ hysteresisSec: Math.min(300, swarmConfig.hysteresisSec + 30) })}
-          />
-          <View style={styles.divider} />
+          <View style={styles.listGroup}>
+            <StepperRow
+              isFirst
+              label="Break threshold"
+              sub="Time away before cooling"
+              valueLabel={`${swarmConfig.hysteresisSec}s`}
+              onDec={() => patch({ hysteresisSec: Math.max(30, swarmConfig.hysteresisSec - 30) })}
+              onInc={() => patch({ hysteresisSec: Math.min(300, swarmConfig.hysteresisSec + 30) })}
+            />
 
-          <StepperRow
-            label="Overage decay"
-            sub="Seconds away per 1s over"
-            valueLabel={`${swarmConfig.overageDecayRatio.toFixed(1)}x`}
-            onDec={() =>
-              patch({
-                overageDecayRatio: Math.max(
-                  0.5,
-                  Math.round((swarmConfig.overageDecayRatio - 0.5) * 10) / 10
-                ),
-              })
-            }
-            onInc={() =>
-              patch({
-                overageDecayRatio: Math.min(
-                  4.0,
-                  Math.round((swarmConfig.overageDecayRatio + 0.5) * 10) / 10
-                ),
-              })
-            }
-          />
-          <View style={styles.divider} />
+            <StepperRow
+              label="Overage decay"
+              sub="Seconds away per 1s over"
+              valueLabel={`${swarmConfig.overageDecayRatio.toFixed(1)}x`}
+              onDec={() =>
+                patch({
+                  overageDecayRatio: Math.max(
+                    0.5,
+                    Math.round((swarmConfig.overageDecayRatio - 0.5) * 10) / 10
+                  ),
+                })
+              }
+              onInc={() =>
+                patch({
+                  overageDecayRatio: Math.min(
+                    4.0,
+                    Math.round((swarmConfig.overageDecayRatio + 0.5) * 10) / 10
+                  ),
+                })
+              }
+            />
 
-          <StepperRow
-            label="Full reset"
-            sub="Unbroken break to clear"
-            valueLabel={`${swarmConfig.fullResetAwayMin}m`}
-            onDec={() =>
-              patch({ fullResetAwayMin: Math.max(5, swarmConfig.fullResetAwayMin - 5) })
-            }
-            onInc={() =>
-              patch({ fullResetAwayMin: Math.min(60, swarmConfig.fullResetAwayMin + 5) })
-            }
-          />
+            <StepperRow
+              label="Full reset"
+              sub="Unbroken break to clear"
+              valueLabel={`${swarmConfig.fullResetAwayMin}m`}
+              onDec={() =>
+                patch({ fullResetAwayMin: Math.max(5, swarmConfig.fullResetAwayMin - 5) })
+              }
+              onInc={() =>
+                patch({ fullResetAwayMin: Math.min(60, swarmConfig.fullResetAwayMin + 5) })
+              }
+            />
+          </View>
         </View>
 
         {/* Messages */}
@@ -399,7 +525,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   container: {
-    padding: 18,
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 32,
     gap: 16,
   },
@@ -461,12 +588,98 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: '#27272A',
-    gap: 12,
+    gap: 14,
+  },
+  listGroup: {
+    marginTop: -4,
+    marginBottom: -4,
+  },
+  vizBox: {
+    backgroundColor: '#111111',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#27272A',
+    gap: 10,
+  },
+  vizHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  vizEyebrow: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  vizLegend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendTick: {
+    width: 2.5,
+    height: 10,
+    borderRadius: 1.5,
+    backgroundColor: '#FF3B30',
+  },
+  vizLegendText: {
+    color: '#A1A1AA',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  curveCanvas: {
+    height: 108,
+    position: 'relative',
+  },
+  plateauArea: {
+    position: 'absolute',
+    bottom: 0,
+    borderTopWidth: 1.5,
+  },
+  notifLine: {
+    position: 'absolute',
+    bottom: 0,
+    width: 2.5,
+    borderTopLeftRadius: 2,
+    borderTopRightRadius: 2,
+    marginLeft: -1.25,
+  },
+  pulseBaseline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 1,
+    backgroundColor: '#27272A',
+  },
+  axisRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  axisLabel: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  phaseRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#1E1E22',
+  },
+  phaseTag: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   sectionTitle: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '700',
+    letterSpacing: -0.2,
   },
   primaryAction: {
     flexDirection: 'row',
@@ -522,6 +735,14 @@ const styles = StyleSheet.create({
   dangerText: {
     color: '#FF3B30',
   },
+  resetBtn: {
+    backgroundColor: '#111111',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#27272A',
+  },
   resetLink: {
     color: '#A1A1AA',
     fontSize: 12,
@@ -531,10 +752,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
+    height: 58,
+  },
+  stepperRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: '#232326',
   },
   stepperCopy: {
     flex: 1,
+    gap: 2,
   },
   stepperLabel: {
     color: '#FFFFFF',
@@ -544,7 +771,6 @@ const styles = StyleSheet.create({
   stepperSub: {
     color: '#71717A',
     fontSize: 11,
-    marginTop: 1,
   },
   stepper: {
     flexDirection: 'row',
@@ -556,6 +782,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#27272A',
   },
+  stepperLight: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
   stepBtn: {
     width: 28,
     height: 28,
@@ -563,6 +793,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#27272A',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  stepBtnLight: {
+    backgroundColor: '#E4E4E7',
   },
   stepVal: {
     color: '#FFFFFF',
@@ -572,15 +805,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
   },
+  stepValLight: {
+    color: '#111111',
+  },
   divider: {
     height: 1,
     backgroundColor: '#27272A',
-  },
-  wavePreview: {
-    color: '#71717A',
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-    paddingTop: 2,
   },
   addBtn: {
     flexDirection: 'row',
