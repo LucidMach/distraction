@@ -33,8 +33,9 @@ export function BrandHeader() {
   return (
     <View style={styles.header}>
       <View style={styles.brandRow}>
-        <Pressable onPress={handleDisTap} hitSlop={8}>
+        <Pressable onPress={handleDisTap} hitSlop={8} style={styles.disWrap}>
           <Text style={[styles.brand, styles.brandStrike]}>dis</Text>
+          <View style={styles.strikeLine} pointerEvents="none" />
         </Pressable>
         <Text style={styles.brand}>traction</Text>
       </View>
@@ -60,10 +61,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.8,
   },
+  disWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
   brandStrike: {
     color: '#71717A',
     fontWeight: '400',
-    textDecorationLine: 'line-through',
+  },
+  strikeLine: {
+    position: 'absolute',
+    left: -1,
+    right: -1,
+    top: '56%',
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   tagline: {
     marginTop: -4,
