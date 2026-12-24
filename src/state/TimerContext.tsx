@@ -247,6 +247,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   }, [timer.inInstagram, overLimit, overBySeconds, swarmConfig]);
 
   const updateLimit = useCallback((nextMinutes: number) => {
+    if (!Number.isFinite(nextMinutes)) return;
     const clamped = Math.max(1, Math.min(240, Math.round(nextMinutes)));
     if (isNativeAvailable) {
       const updated = setNativeLimitMinutes(clamped);
@@ -313,55 +314,70 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     const now = Date.now();
     setNowMs(now);
     firedWebSwarmRef.current = new Set();
-    const next: TimerState = {
-      ...timer,
-      date: todayKey(),
-      inInstagram: true,
-      sessionStartedAtMs: now,
-    };
-    setTimer(next);
-    void saveTimerState(next);
-    await armNotificationSwarm(next.todaySeconds, next.limitMinutes, swarmConfig);
-  }, [timer, swarmConfig]);
+    let armedSeconds = 0;
+    let armedLimit = 15;
+    setTimer((prev) => {
+      const next: TimerState = {
+        ...prev,
+        date: todayKey(),
+        inInstagram: true,
+        sessionStartedAtMs: now,
+      };
+      armedSeconds = next.todaySeconds;
+      armedLimit = next.limitMinutes;
+      void saveTimerState(next);
+      return next;
+    });
+    await armNotificationSwarm(armedSeconds, armedLimit, swarmConfig);
+  }, [swarmConfig]);
 
   const simulateCloseInstagram = useCallback(async () => {
     const now = Date.now();
     setNowMs(now);
-    const total = getLiveSeconds(timer, now);
-    const next: TimerState = {
-      ...timer,
-      date: todayKey(),
-      todaySeconds: total,
-      inInstagram: false,
-      sessionStartedAtMs: 0,
-      history: syncHistoryForDay(timer, total, timer.notificationsToday, timer.limitMinutes),
-    };
-    setTimer(next);
-    void saveTimerState(next);
+    setTimer((prev) => {
+      const total = getLiveSeconds(prev, now);
+      const next: TimerState = {
+        ...prev,
+        date: todayKey(),
+        todaySeconds: total,
+        inInstagram: false,
+        sessionStartedAtMs: 0,
+        history: syncHistoryForDay(prev, total, prev.notificationsToday, prev.limitMinutes),
+      };
+      void saveTimerState(next);
+      return next;
+    });
     await stopNotificationSwarm();
-  }, [timer]);
+  }, []);
 
   const addMinutes = useCallback(
     async (mins: number) => {
+      if (!Number.isFinite(mins)) return;
       const now = Date.now();
       setNowMs(now);
-      const nextToday = timer.todaySeconds + mins * 60;
-      const crossed = nextToday >= timer.limitMinutes * 60;
-      const nextNotifs = crossed ? timer.notificationsToday + 1 : timer.notificationsToday;
-      const next: TimerState = {
-        ...timer,
-        date: todayKey(),
-        todaySeconds: nextToday,
-        notificationsToday: nextNotifs,
-        history: syncHistoryForDay(timer, nextToday, nextNotifs, timer.limitMinutes),
-      };
-      setTimer(next);
-      void saveTimerState(next);
-      if (crossed) {
-        await fireSingleSwarmAlert(Math.floor(nextToday / 60), swarmConfig.messages);
+      let shouldAlert = false;
+      let alertIndex = 0;
+      setTimer((prev) => {
+        const nextToday = Math.max(0, prev.todaySeconds + mins * 60);
+        const crossed = nextToday >= prev.limitMinutes * 60;
+        const nextNotifs = crossed ? prev.notificationsToday + 1 : prev.notificationsToday;
+        const next: TimerState = {
+          ...prev,
+          date: todayKey(),
+          todaySeconds: nextToday,
+          notificationsToday: nextNotifs,
+          history: syncHistoryForDay(prev, nextToday, nextNotifs, prev.limitMinutes),
+        };
+        shouldAlert = crossed;
+        alertIndex = Math.floor(nextToday / 60);
+        void saveTimerState(next);
+        return next;
+      });
+      if (shouldAlert) {
+        await fireSingleSwarmAlert(alertIndex, swarmConfig.messages);
       }
     },
-    [timer, swarmConfig.messages]
+    [swarmConfig.messages]
   );
 
   const fireTestAlert = useCallback(async () => {

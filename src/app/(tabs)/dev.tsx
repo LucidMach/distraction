@@ -597,7 +597,9 @@ const styles = StyleSheet.create({
   vizBox: {
     backgroundColor: '#111111',
     borderRadius: 14,
-    padding: 14,
+    marginHorizontal: -6,
+    paddingHorizontal: 10,
+    paddingVertical: 14,
     borderWidth: 1,
     borderColor: '#27272A',
     gap: 10,

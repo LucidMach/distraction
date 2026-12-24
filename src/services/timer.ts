@@ -46,27 +46,49 @@ export function syncHistoryForDay(
   notifications: number,
   limitMinutes: number
 ): Record<string, DailyStat> {
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+  const safeNotifications = Number.isFinite(notifications)
+    ? Math.max(0, Math.floor(notifications))
+    : 0;
+  const safeLimitMinutes = Number.isFinite(limitMinutes)
+    ? Math.max(1, Math.min(240, Math.round(limitMinutes)))
+    : 15;
   return {
     ...state.history,
     [state.date]: {
-      seconds: Math.max(0, Math.floor(seconds)),
-      notifications: Math.max(0, Math.floor(notifications)),
-      limitMinutes,
+      seconds: safeSeconds,
+      notifications: safeNotifications,
+      limitMinutes: safeLimitMinutes,
     },
   };
 }
 
 export function getLiveSeconds(state: TimerState, nowMs = Date.now()): number {
-  const base = state.date === todayKey(new Date(nowMs)) ? state.todaySeconds : 0;
-  if (!state.inInstagram || state.sessionStartedAtMs <= 0) {
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const nowDate = new Date(safeNowMs);
+  const safeTodaySeconds = Number.isFinite(state.todaySeconds)
+    ? Math.max(0, state.todaySeconds)
+    : 0;
+  const base = state.date === todayKey(nowDate) ? safeTodaySeconds : 0;
+  if (
+    !state.inInstagram ||
+    !Number.isFinite(state.sessionStartedAtMs) ||
+    state.sessionStartedAtMs <= 0
+  ) {
     return base;
   }
-  const extra = Math.max(0, Math.floor((nowMs - state.sessionStartedAtMs) / 1000));
+  const startOfDayMs = new Date(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate()
+  ).getTime();
+  const effectiveStartMs = Math.max(state.sessionStartedAtMs, startOfDayMs);
+  const extra = Math.max(0, Math.floor((safeNowMs - effectiveStartMs) / 1000));
   return base + extra;
 }
 
 export function formatTime(totalSeconds: number): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const clamped = Number.isFinite(totalSeconds) ? Math.max(0, Math.floor(totalSeconds)) : 0;
   const hrs = Math.floor(clamped / 3600);
   const mins = Math.floor((clamped % 3600) / 60);
   const secs = clamped % 60;
@@ -82,25 +104,35 @@ export async function loadTimerState(): Promise<TimerState> {
     const today = todayKey();
     const isSameDay = parsed.date === today;
     const limitMinutes =
-      typeof parsed.limitMinutes === 'number'
+      typeof parsed.limitMinutes === 'number' && Number.isFinite(parsed.limitMinutes)
         ? Math.max(1, Math.min(240, Math.round(parsed.limitMinutes)))
         : 15;
     const todaySeconds =
-      isSameDay && typeof parsed.todaySeconds === 'number' ? Math.max(0, parsed.todaySeconds) : 0;
+      isSameDay && typeof parsed.todaySeconds === 'number' && Number.isFinite(parsed.todaySeconds)
+        ? Math.max(0, parsed.todaySeconds)
+        : 0;
     const notificationsToday =
-      isSameDay && typeof parsed.notificationsToday === 'number'
+      isSameDay &&
+      typeof parsed.notificationsToday === 'number' &&
+      Number.isFinite(parsed.notificationsToday)
         ? Math.max(0, parsed.notificationsToday)
         : 0;
 
     const history: Record<string, DailyStat> =
-      parsed.history && typeof parsed.history === 'object' ? { ...parsed.history } : {};
+      parsed.history && typeof parsed.history === 'object' && !Array.isArray(parsed.history)
+        ? { ...parsed.history }
+        : {};
 
     // Preserve previous day's totals in history on rollover
     if (!isSameDay && parsed.date) {
       history[parsed.date] = {
-        seconds: typeof parsed.todaySeconds === 'number' ? Math.max(0, parsed.todaySeconds) : 0,
+        seconds:
+          typeof parsed.todaySeconds === 'number' && Number.isFinite(parsed.todaySeconds)
+            ? Math.max(0, parsed.todaySeconds)
+            : 0,
         notifications:
-          typeof parsed.notificationsToday === 'number'
+          typeof parsed.notificationsToday === 'number' &&
+          Number.isFinite(parsed.notificationsToday)
             ? Math.max(0, parsed.notificationsToday)
             : 0,
         limitMinutes,
@@ -113,16 +145,22 @@ export async function loadTimerState(): Promise<TimerState> {
       limitMinutes,
     };
 
+    const inInstagram = isSameDay ? Boolean(parsed.inInstagram) : false;
+    const sessionStartedAtMs =
+      inInstagram &&
+      typeof parsed.sessionStartedAtMs === 'number' &&
+      Number.isFinite(parsed.sessionStartedAtMs) &&
+      parsed.sessionStartedAtMs > 0
+        ? parsed.sessionStartedAtMs
+        : 0;
+
     return {
       date: today,
       limitMinutes,
       todaySeconds,
       notificationsToday,
-      inInstagram: Boolean(parsed.inInstagram),
-      sessionStartedAtMs:
-        parsed.inInstagram && typeof parsed.sessionStartedAtMs === 'number'
-          ? parsed.sessionStartedAtMs
-          : 0,
+      inInstagram,
+      sessionStartedAtMs,
       history,
     };
   } catch {

@@ -67,19 +67,25 @@ export function defaultSwarmConfig(): SwarmConfig {
   };
 }
 
+function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
+  const safe = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.max(min, Math.min(max, safe));
+}
+
 /**
  * Compiles the 4-phase escalation parameters into sorted post-limit offsets (seconds).
  */
 export function buildPhaseOffsets(config: SwarmConfig): number[] {
+  const def = defaultSwarmConfig();
   const offsets: number[] = [];
 
   // Phase 1 (+0 to +2m): immediate hit + follow-up
   offsets.push(0);
-  const p1 = Math.max(30, Math.min(120, Math.round(config.phase1FollowUpSec)));
+  const p1 = Math.round(clampFinite(config.phase1FollowUpSec, def.phase1FollowUpSec, 30, 120));
   offsets.push(p1);
 
   // Phase 2 (+2m to +6m = 120s..360s)
-  const p2Step = Math.max(30, Math.min(180, Math.round(config.phase2IntervalSec)));
+  const p2Step = Math.round(clampFinite(config.phase2IntervalSec, def.phase2IntervalSec, 30, 180));
   let t = Math.max(120, p1 + p2Step);
   while (t <= 360) {
     offsets.push(t);
@@ -87,8 +93,10 @@ export function buildPhaseOffsets(config: SwarmConfig): number[] {
   }
 
   // Phase 3 (+6m to +15m = 360s..900s): 2-alert burst then quiet gap
-  const burstGap = Math.max(20, Math.min(90, Math.round(config.phase3BurstGapSec)));
-  const quietGap = Math.max(60, Math.min(300, Math.round(config.phase3QuietSec)));
+  const burstGap = Math.round(
+    clampFinite(config.phase3BurstGapSec, def.phase3BurstGapSec, 20, 90)
+  );
+  const quietGap = Math.round(clampFinite(config.phase3QuietSec, def.phase3QuietSec, 60, 300));
   t = Math.max(360 + Math.round(quietGap / 2), (offsets[offsets.length - 1] ?? 360) + quietGap);
   while (t <= 900) {
     offsets.push(t);
@@ -99,7 +107,9 @@ export function buildPhaseOffsets(config: SwarmConfig): number[] {
   }
 
   // Phase 4 (>15m circuit breaker): 3 spaced alerts
-  const p4Step = Math.max(180, Math.min(900, Math.round(config.phase4IntervalSec)));
+  const p4Step = Math.round(
+    clampFinite(config.phase4IntervalSec, def.phase4IntervalSec, 180, 900)
+  );
   let p4t = Math.max(900 + p4Step, (offsets[offsets.length - 1] ?? 900) + p4Step);
   for (let i = 0; i < 3; i++) {
     offsets.push(p4t);
@@ -122,37 +132,23 @@ export async function loadSwarmConfig(): Promise<SwarmConfig> {
             .map((m) => ({ title: m.title, body: m.body }))
         : def.messages;
 
+    const preLimitPercent =
+      typeof parsed.preLimitPercent === 'number' &&
+      Number.isFinite(parsed.preLimitPercent) &&
+      parsed.preLimitPercent >= 0
+        ? Math.min(95, parsed.preLimitPercent)
+        : def.preLimitPercent;
+
     return {
-      preLimitPercent:
-        typeof parsed.preLimitPercent === 'number' ? parsed.preLimitPercent : def.preLimitPercent,
-      phase1FollowUpSec:
-        typeof parsed.phase1FollowUpSec === 'number'
-          ? parsed.phase1FollowUpSec
-          : def.phase1FollowUpSec,
-      phase2IntervalSec:
-        typeof parsed.phase2IntervalSec === 'number'
-          ? parsed.phase2IntervalSec
-          : def.phase2IntervalSec,
-      phase3BurstGapSec:
-        typeof parsed.phase3BurstGapSec === 'number'
-          ? parsed.phase3BurstGapSec
-          : def.phase3BurstGapSec,
-      phase3QuietSec:
-        typeof parsed.phase3QuietSec === 'number' ? parsed.phase3QuietSec : def.phase3QuietSec,
-      phase4IntervalSec:
-        typeof parsed.phase4IntervalSec === 'number'
-          ? parsed.phase4IntervalSec
-          : def.phase4IntervalSec,
-      hysteresisSec:
-        typeof parsed.hysteresisSec === 'number' ? parsed.hysteresisSec : def.hysteresisSec,
-      overageDecayRatio:
-        typeof parsed.overageDecayRatio === 'number'
-          ? parsed.overageDecayRatio
-          : def.overageDecayRatio,
-      fullResetAwayMin:
-        typeof parsed.fullResetAwayMin === 'number'
-          ? parsed.fullResetAwayMin
-          : def.fullResetAwayMin,
+      preLimitPercent,
+      phase1FollowUpSec: clampFinite(parsed.phase1FollowUpSec, def.phase1FollowUpSec, 30, 120),
+      phase2IntervalSec: clampFinite(parsed.phase2IntervalSec, def.phase2IntervalSec, 30, 180),
+      phase3BurstGapSec: clampFinite(parsed.phase3BurstGapSec, def.phase3BurstGapSec, 20, 90),
+      phase3QuietSec: clampFinite(parsed.phase3QuietSec, def.phase3QuietSec, 60, 300),
+      phase4IntervalSec: clampFinite(parsed.phase4IntervalSec, def.phase4IntervalSec, 180, 900),
+      hysteresisSec: clampFinite(parsed.hysteresisSec, def.hysteresisSec, 1, 3600),
+      overageDecayRatio: clampFinite(parsed.overageDecayRatio, def.overageDecayRatio, 0.1, 10),
+      fullResetAwayMin: clampFinite(parsed.fullResetAwayMin, def.fullResetAwayMin, 1, 1440),
       messages: messages.length > 0 ? messages : def.messages,
     };
   } catch {
@@ -249,21 +245,24 @@ export async function armNotificationSwarm(
     await cancelAllScheduledNotificationsAsync();
     await ensureAndroidChannel();
 
-    const limitSec = Math.max(60, limitMinutes * 60);
-    const remainingToLimit = limitSec - elapsedSeconds;
-    const alreadyOver = Math.max(0, elapsedSeconds - limitSec);
+    const safeElapsed = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 0;
+    const safeLimitMin = Number.isFinite(limitMinutes) ? Math.max(1, limitMinutes) : 15;
+    const limitSec = Math.max(60, safeLimitMin * 60);
+    const remainingToLimit = limitSec - safeElapsed;
+    const alreadyOver = Math.max(0, safeElapsed - limitSec);
     const offsets = buildPhaseOffsets(config);
     const pool = config.messages.length > 0 ? config.messages : DEFAULT_SWARM_MESSAGES;
     let scheduled = 0;
 
     // Optional pre-limit soft warning
-    if (config.preLimitPercent >= 50 && config.preLimitPercent <= 95 && remainingToLimit > 30) {
-      const warnAt = Math.floor((limitSec * config.preLimitPercent) / 100) - elapsedSeconds;
+    const preLimitPercent = Number.isFinite(config.preLimitPercent) ? config.preLimitPercent : 0;
+    if (preLimitPercent >= 50 && preLimitPercent <= 95 && remainingToLimit > 30) {
+      const warnAt = Math.floor((limitSec * preLimitPercent) / 100) - safeElapsed;
       if (warnAt >= 5) {
         await scheduleNotificationAsync({
           content: {
             title: 'Approaching your limit',
-            body: `You hit ${config.preLimitPercent}% of your ${limitMinutes}m Instagram limit.`,
+            body: `You hit ${preLimitPercent}% of your ${safeLimitMin}m Instagram limit.`,
             sound: 'default',
           },
           trigger: {
